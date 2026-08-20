@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>La Cuenta - Control de Ventas</title>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    :root {
+      --primary: #0056b3;
+      --bg: #f4f6f8;
+      --surface: #ffffff;
+      --text: #333333;
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      margin: 0;
+      padding: 0;
+      background-color: var(--bg);
+      color: var(--text);
+    }
+    header {
+      background-color: var(--primary);
+      color: white;
+      padding: 1rem;
+      text-align: center;
+      font-size: 1.5rem;
+      font-weight: bold;
+    }
+    .container {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 1rem;
+    }
+    #reader {
+      width: 100%;
+      background: #000;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .card {
+      background: var(--surface);
+      border-radius: 8px;
+      padding: 1rem;
+      margin-top: 1rem;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+    }
+    ul {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+    li {
+      display: flex;
+      justify-content: space-between;
+      padding: 0.5rem 0;
+      border-bottom: 1px solid #eee;
+    }
+    .total {
+      font-size: 1.25rem;
+      font-weight: bold;
+      display: flex;
+      justify-content: space-between;
+      margin-top: 1rem;
+    }
+    button {
+      width: 100%;
+      background-color: #28a745;
+      color: white;
+      border: none;
+      padding: 0.75rem;
+      font-size: 1rem;
+      border-radius: 6px;
+      cursor: pointer;
+      margin-top: 1rem;
+    }
+    button:disabled {
+      background-color: #ccc;
+    }
+    .history-item {
+      font-size: 0.9rem;
+      color: #666;
+    }
+  </style>
+</head>
+<body>
+
+<header>La Cuenta</header>
+
+<div class="container">
+  <!-- Escáner de Fotocámara -->
+  <div class="card">
+    <div id="reader"></div>
+  </div>
+
+  <!-- Carrito Actual -->
+  <div class="card">
+    <h3>Venta Actual</h3>
+    <ul id="cart-list"></ul>
+    <div class="total">
+      <span>Total:</span>
+      <span id="cart-total">$0.00</span>
+    </div>
+    <button id="checkout-btn" onclick="completeSale()" disabled>Finalizar Venta</button>
+  </div>
+
+  <!-- Historial de Ventas -->
+  <div class="card">
+    <h3>Historial de Ventas</h3>
+    <ul id="sales-history"></ul>
+  </div>
+</div>
+
+<script>
+  // Base de datos de productos (El Salvador - Precios promedio de referencia en USD)
+  const productDatabase = {
+    "744100010011": { name: "Arroz Blanco (1 lb)", price: 0.60 },
+    "744100010022": { name: "Frijoles Rojos (1 lb)", price: 1.10 },
+    "744100010033": { name: "Aceite Comestible (750ml)", price: 2.25 },
+    "744100010044": { name: "Azúcar Blanco (1 lb)", price: 0.55 },
+    "744100010055": { name: "Harina de Maíz (Maseca)", price: 1.00 },
+    "744100020011": { name: "Diana Churritos", price: 0.25 },
+    "744100020022": { name: "Diana Jalapeños", price: 0.30 },
+    "744100020033": { name: "Galletas Bocadelli", price: 0.35 },
+    "744100020044": { name: "Chocolate Cocoa", price: 0.50 }
+  };
+
+  let cart = [];
+  let salesHistory = JSON.parse(localStorage.getItem("la_cuenta_sales")) || [];
+
+  // Inicializar Escáner de Cámara
+  function initScanner() {
+    const html5QrcodeScanner = new Html5QrcodeScanner("reader", {
+      fps: 10,
+      qrbox: { width: 250, height: 150 }
+    });
+
+    html5QrcodeScanner.render(onScanSuccess);
+  }
+
+  // Evento al detectar un código de barras
+  function onScanSuccess(decodedText) {
+    const product = productDatabase[decodedText];
+    
+    if (product) {
+      cart.push(product);
+      updateCartUI();
+    } else {
+      // Si el código no está en la BD, permite agregarlo rápido como genérico
+      const customPrice = prompt(`Producto no registrado (${decodedText}). Ingrese el precio ($):`);
+      if (customPrice && !isNaN(customPrice)) {
+        cart.push({ name: `Producto (${decodedText})`, price: parseFloat(customPrice) });
+        updateCartUI();
+      }
+    }
+  }
+
+  // Actualizar Interfaz del Carrito
+  function updateCartUI() {
+    const list = document.getElementById("cart-list");
+    const totalEl = document.getElementById("cart-total");
+    const checkoutBtn = document.getElementById("checkout-btn");
+
+    list.innerHTML = "";
+    let total = 0;
+
+    cart.forEach((item, index) => {
+      total += item.price;
+      const li = document.createElement("li");
+      li.innerHTML = `<span>${item.name}</span> <span>$${item.price.toFixed(2)}</span>`;
+      list.appendChild(li);
+    });
+
+    totalEl.textContent = `$${total.toFixed(2)}`;
+    checkoutBtn.disabled = cart.length === 0;
+  }
+
+  // Registrar Venta
+  function completeSale() {
+    if (cart.length === 0) return;
+
+    const total = cart.reduce((sum, item) => sum + item.price, 0);
+    const sale = {
+      id: Date.now(),
+      date: new Date().toLocaleString("es-SV"),
+      itemsCount: cart.length,
+      total: total
+    };
+
+    salesHistory.unshift(sale);
+    localStorage.setItem("la_cuenta_sales", JSON.stringify(salesHistory));
+
+    cart = [];
+    updateCartUI();
+    renderHistory();
+  }
+
+  // Renderizar Historial
+  function renderHistory() {
+    const historyList = document.getElementById("sales-history");
+    historyList.innerHTML = "";
+
+    salesHistory.forEach(sale => {
+      const li = document.createElement("li");
+      li.className = "history-item";
+      li.innerHTML = `
+        <span>${sale.date} (${sale.itemsCount} prod.)</span>
+        <strong>$${sale.total.toFixed(2)}</strong>
+      `;
+      historyList.appendChild(li);
+    });
+  }
+
+  // Inicio automático
+  window.onload = () => {
+    initScanner();
+    renderHistory();
+  };
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <link rel="stylesheet" href="./style.css">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Pen</title>
+  </head>
+  <body>
+
+    <script src="./script.js"></script>
+  </body>
+</html>
